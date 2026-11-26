@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import GridLayout, { type Layout } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
+import { LayoutGrid, Undo2 } from 'lucide-react';
 import type { Category } from '@/types/category';
 import type { Item } from '@/types/item';
 import { CategoryCard } from './CategoryCard';
@@ -12,6 +13,8 @@ import { AddCategoryDialog } from '@/components/categories/AddCategoryDialog';
 import { ItemCard } from '@/components/items/ItemCard';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
+import { GRID, computeAutoLayout, pickProfile } from '@/lib/auto-layout/engine';
+import { collectBlocks } from '@/lib/auto-layout/blocks';
 
 export function DashboardGrid({
   workspaceId,
@@ -33,6 +36,10 @@ export function DashboardGrid({
   // re-syncs whenever the server sends a fresh one.
   const [savedLayout, setSavedLayout] = useState<GridLayoutItem[]>(initialLayout);
   useEffect(() => setSavedLayout(initialLayout), [initialLayout]);
+
+  // The layout from just before the last Auto-Layout, so it can be undone.
+  // Cleared as soon as the user arranges anything by hand.
+  const [undoLayout, setUndoLayout] = useState<GridLayoutItem[] | null>(null);
 
   const layout: Layout[] = useMemo(() => {
     const known = new Map(savedLayout.map((l) => [l.i, l]));
@@ -77,6 +84,7 @@ export function DashboardGrid({
   const handleLayoutChange = useCallback(
     (newLayout: Layout[]) => {
       const simplified: GridLayoutItem[] = newLayout.map((l) => ({ i: l.i, x: l.x, y: l.y, w: l.w, h: l.h }));
+      setUndoLayout(null);
       setSavedLayout(simplified);
       saveLayout(workspaceId, simplified).catch((err) => console.error('Could not save layout:', err));
     },
@@ -99,11 +107,32 @@ export function DashboardGrid({
         if (l.i === b.i) return { ...base, x: a.x, y: a.y };
         return base;
       });
+      setUndoLayout(null);
       setSavedLayout(next);
       saveLayout(workspaceId, next).catch((err) => console.error('Could not save layout:', err));
     },
     [layout, orderedCategories, workspaceId]
   );
+
+  // Auto-Layout: size every card to its contents and pack them for this screen.
+  // The maths lives in lib/auto-layout; this only gathers inputs and saves the result.
+  // Saved the same way as a manual drag, so it is shared with your partner too.
+  const applyAutoLayout = useCallback(() => {
+    const profile = pickProfile({ containerWidth: width, stacked: !isDesktop });
+    const blocks = collectBlocks(orderedCategories, itemsByCategory);
+    const next = computeAutoLayout(blocks, profile);
+
+    setUndoLayout(layout.map((l) => ({ i: l.i, x: l.x, y: l.y, w: l.w, h: l.h })));
+    setSavedLayout(next);
+    saveLayout(workspaceId, next).catch((err) => console.error('Could not save layout:', err));
+  }, [width, isDesktop, orderedCategories, itemsByCategory, layout, workspaceId]);
+
+  const undoAutoLayout = useCallback(() => {
+    if (!undoLayout) return;
+    setSavedLayout(undoLayout);
+    saveLayout(workspaceId, undoLayout).catch((err) => console.error('Could not save layout:', err));
+    setUndoLayout(null);
+  }, [undoLayout, workspaceId]);
 
   return (
     <div>
@@ -131,40 +160,61 @@ export function DashboardGrid({
           </div>
         </div>
       ) : (
-        <div ref={gridRef}>
-          {isDesktop === null ? null : isDesktop ? (
-            <GridLayout
-              className="layout"
-              layout={layout}
-              cols={12}
-              rowHeight={40}
-              width={width}
-              onDragStop={handleLayoutChange}
-              onResizeStop={handleLayoutChange}
-              draggableHandle=".category-drag-handle"
-              draggableCancel=".no-drag"
+        <>
+          <div className="mb-3 flex items-center justify-end gap-2">
+            {undoLayout && (
+              <button
+                onClick={undoAutoLayout}
+                className="flex min-h-[40px] items-center gap-1 glass-btn px-3 py-2 text-sm font-medium"
+              >
+                <Undo2 size={16} /> Undo
+              </button>
+            )}
+            <button
+              onClick={applyAutoLayout}
+              disabled={isDesktop === null}
+              className="flex min-h-[40px] items-center gap-1 glass-btn px-3 py-2 text-sm font-medium disabled:opacity-50"
             >
-              {categories.map((category) => (
-                <div key={category.id}>
-                  <CategoryCard category={category} items={itemsByCategory.get(category.id) ?? []} />
-                </div>
-              ))}
-            </GridLayout>
-          ) : (
-            <div className="space-y-3">
-              {orderedCategories.map((category, index) => (
-                <CategoryCard
-                  key={category.id}
-                  category={category}
-                  items={itemsByCategory.get(category.id) ?? []}
-                  stacked
-                  onMoveUp={index > 0 ? () => moveCategory(category.id, -1) : undefined}
-                  onMoveDown={index < orderedCategories.length - 1 ? () => moveCategory(category.id, 1) : undefined}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+              <LayoutGrid size={16} /> Auto-Layout
+            </button>
+          </div>
+
+          <div ref={gridRef}>
+            {isDesktop === null ? null : isDesktop ? (
+              <GridLayout
+                className="layout"
+                layout={layout}
+                cols={GRID.cols}
+                rowHeight={GRID.rowHeight}
+                margin={[GRID.margin, GRID.margin]}
+                width={width}
+                onDragStop={handleLayoutChange}
+                onResizeStop={handleLayoutChange}
+                draggableHandle=".category-drag-handle"
+                draggableCancel=".no-drag"
+              >
+                {categories.map((category) => (
+                  <div key={category.id}>
+                    <CategoryCard category={category} items={itemsByCategory.get(category.id) ?? []} />
+                  </div>
+                ))}
+              </GridLayout>
+            ) : (
+              <div className="space-y-3">
+                {orderedCategories.map((category, index) => (
+                  <CategoryCard
+                    key={category.id}
+                    category={category}
+                    items={itemsByCategory.get(category.id) ?? []}
+                    stacked
+                    onMoveUp={index > 0 ? () => moveCategory(category.id, -1) : undefined}
+                    onMoveDown={index < orderedCategories.length - 1 ? () => moveCategory(category.id, 1) : undefined}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

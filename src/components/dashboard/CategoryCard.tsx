@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronDown, ChevronUp, GripVertical, MoreVertical, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { Category } from '@/types/category';
 import type { Item, TodoMetadata } from '@/types/item';
-import { ItemAccordion } from '@/components/items/ItemAccordion';
+import { ItemList } from '@/components/items/ItemList';
 import { AddItemDialog } from '@/components/items/AddItemDialog';
 import { deleteCategory } from '@/services/categories';
 import { categoryRgb } from '@/lib/category-colors';
@@ -212,14 +212,14 @@ export function CategoryCard({
             <AddItemDialog workspaceId={category.workspaceId} categoryId={category.id} categoryName={category.name} />
           </div>
 
-          {/* -mx-1/px-1 leaves room for the open row's shadow, which the scroll container would otherwise clip */}
-          <div className={stacked ? '' : '-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1'}>
+          {/* The list scrolls inside the card on desktop; opening an item shows it in a modal. */}
+          <div className={stacked ? '' : 'min-h-0 flex-1 overflow-y-auto pb-1'}>
             {items.length === 0 ? (
               <p className="p-4 text-center text-xs text-muted">Nothing here yet.</p>
             ) : filtered.length === 0 ? (
               <p className="p-4 text-center text-xs text-muted">No items match &ldquo;{query.trim()}&rdquo;.</p>
             ) : (
-              <ItemAccordion items={filtered} />
+              <ItemList items={filtered} />
             )}
           </div>
         </>

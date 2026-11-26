@@ -27,10 +27,12 @@ function timeAgo(iso: string) {
 }
 
 /**
- * `bare` = rendered inside an accordion row: no card surface of its own, and
- * no title (the row header already shows it).
+ * `bare` = no card surface of its own, and no title (the surrounding
+ * modal or row already shows it).
+ * `expanded` = full-size media for the item modal: bigger videos, maps and
+ * images, and long links wrap instead of being cut off.
  */
-export function ItemCard({ item, bare = false }: { item: Item; bare?: boolean }) {
+export function ItemCard({ item, bare = false, expanded = false }: { item: Item; bare?: boolean; expanded?: boolean }) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -124,18 +126,20 @@ export function ItemCard({ item, bare = false }: { item: Item; bare?: boolean })
       </div>
 
       {linkMeta?.ogImage && (
-        <div className="relative mt-3 h-32 w-full overflow-hidden rounded-lg bg-muted/10">
+        <div className={`relative mt-3 w-full overflow-hidden rounded-lg bg-muted/10 ${expanded ? 'h-56 sm:h-64' : 'h-32'}`}>
           <Image src={linkMeta.ogImage} alt="" fill className="object-cover" />
         </div>
       )}
 
-      {/* Video: click-to-play. Sized by the parsed aspect ratio — vertical
-          for Shorts/Reels, horizontal for standard YouTube — instead of
-          forcing every video into 16:9. */}
+      {/* Video: click-to-play. Sized by the parsed aspect ratio (vertical
+          for Shorts/Reels, horizontal for standard YouTube) instead of
+          forcing every video into 16:9. Bigger when shown in the modal. */}
       {videoMeta?.videoId && (
         <div
           className={`relative mt-3 w-full overflow-hidden rounded-lg bg-muted/10 ${
-            videoMeta.aspect === 'vertical' ? 'aspect-[9/16] max-w-[240px]' : 'aspect-video'
+            videoMeta.aspect === 'vertical'
+              ? `aspect-[9/16] ${expanded ? 'mx-auto max-w-[320px]' : 'max-w-[240px]'}`
+              : 'aspect-video'
           }`}
         >
           {playing ? (
@@ -155,7 +159,7 @@ export function ItemCard({ item, bare = false }: { item: Item; bare?: boolean })
                 <Image src={videoMeta.thumbnailUrl} alt={item.title} fill className="object-cover" />
               ) : (
                 // Instagram/Facebook don't expose a public thumbnail endpoint
-                // the way YouTube does — show a labeled placeholder instead.
+                // the way YouTube does, so show a labeled placeholder instead.
                 <div className="flex h-full w-full items-center justify-center bg-ink/90 text-xs uppercase tracking-wide text-paper/70">
                   {videoMeta.provider}
                 </div>
@@ -171,8 +175,8 @@ export function ItemCard({ item, bare = false }: { item: Item; bare?: boolean })
       )}
 
       {item.imagePath && (
-        <div className="relative mt-3 h-40 w-full overflow-hidden rounded-lg bg-muted/10">
-          <Image src={item.imagePath} alt={item.title} fill className="object-cover" />
+        <div className={`relative mt-3 w-full overflow-hidden rounded-lg bg-muted/10 ${expanded ? 'h-80' : 'h-40'}`}>
+          <Image src={item.imagePath} alt={item.title} fill className={expanded ? 'object-contain' : 'object-cover'} />
         </div>
       )}
 
@@ -204,17 +208,20 @@ export function ItemCard({ item, bare = false }: { item: Item; bare?: boolean })
       )}
 
       {/* Videos that aren't recognized as YouTube fall back to a plain link,
-          same as the Link type, so an unsupported platform's URL still works. */}
-      {/* Videos that aren't recognized as YouTube fall back to a plain link,
           same as the Link type, so an unsupported platform's URL still works.
           Location items get their own block below instead of a raw link. */}
       {item.url && item.type !== 'location' && (item.type !== 'video' || !videoMeta?.videoId) && (
-        <a href={item.url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs text-teal underline">
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          className={`mt-1 block text-xs text-teal underline ${expanded ? 'break-all' : 'truncate'}`}
+        >
           {linkMeta?.domain ?? item.url}
         </a>
       )}
 
-      {/* Location: no API, no fetch — just an embedded mini map built from
+      {/* Location: no API, no fetch, just an embedded mini map built from
           the coordinates already stored in metadata, plus a real link out
           to the original Google Maps page for anything not shown here. */}
       {item.type === 'location' &&
@@ -223,7 +230,7 @@ export function ItemCard({ item, bare = false }: { item: Item; bare?: boolean })
           return (
             <div className="mt-2 space-y-2">
               {loc.lat != null && loc.lng != null && (
-                <div className="h-40 w-full overflow-hidden rounded-lg">
+                <div className={`w-full overflow-hidden rounded-lg ${expanded ? 'h-72' : 'h-40'}`}>
                   <iframe src={buildEmbedUrl(loc.lat, loc.lng)} className="h-full w-full border-0" loading="lazy" />
                 </div>
               )}
